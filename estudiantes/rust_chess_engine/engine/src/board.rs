@@ -1,5 +1,3 @@
-#crear la clase del tablero
-
 use crate::types::{Move, Square, WHITE};
 
 #[derive(Clone, Copy)]
@@ -29,7 +27,6 @@ impl Board {
     }
 
     pub fn from_fen(fen: &str) -> Result<Board, String> {
-        let _ = fen;
         todo!()
     }
 
@@ -38,17 +35,14 @@ impl Board {
     }
 
     pub fn make_move(&self, mv: Move) -> Board {
-        let _ = mv;
         todo!()
     }
 
     pub fn is_attacked(&self, sq: Square, by: usize) -> bool {
-        let _ = (sq, by);
         todo!()
     }
 
     pub fn in_check(&self) -> bool {
-        
         todo!()
     }
 }
