@@ -64,7 +64,7 @@ export function About({ open, onClose }: { open: boolean; onClose(): void }) {
           </div>
           <p>A desktop board for testing UCI chess engines.</p>
           <ul>
-            <li>The code of this program is under the MIT license. Copyright (c) [YEAR] [NAMES].</li>
+            <li>The code of this program is under the MIT license. Copyright (c) 2026 the team members (see proyecto.toml).</li>
             <li>No chess engine is included: you choose the program to run.</li>
             <li>The board, the pieces, the rules and the app icon were written and drawn for this program.</li>
             <li>It uses only your system's fonts, makes no network connections and sends no data anywhere.</li>
