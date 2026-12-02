@@ -18,10 +18,26 @@ check, mate, draws, FEN, perft) are written from scratch. **No chess engine is b
 - *Appearance* has six board color themes and the animation settings (off, or 0 to 800 ms per move). Themes are only CSS
   variables in `src/themes.css`, so adding one is a block of colors plus one line in `src/ui/settings.ts`.
 
-## Run it
+## Cómo correrlo
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, [Rust](https://rustup.rs), and the Tauri prerequisites for your
-system (on macOS: the Xcode command line tools).
+**The engine** (`engine/`, a UCI program with no dependencies) needs only [Rust](https://rustup.rs):
+
+```bash
+cd engine
+cargo build --release          # builds engine/target/release/engine
+```
+
+Or with Docker, without installing Rust. The engine speaks UCI on stdin/stdout, so run it interactively and type
+UCI commands such as `uci`, `isready`, `position startpos`, `go depth 5`, `quit`:
+
+```bash
+docker compose build
+docker compose run --rm engine
+```
+
+**The frontend** (the desktop board) needs [Node.js](https://nodejs.org) 22.18 or newer, Rust, and the Tauri
+prerequisites for your system (on macOS: the Xcode command line tools; on Windows: the Visual Studio C++ build tools).
+In *Game setup*, pick `engine/target/release/engine` (`engine.exe` on Windows) as the engine:
 
 ```bash
 npm install
@@ -54,7 +70,7 @@ npm run licenses:check        # THIRD_PARTY.md and the Credits screen are up to 
 
 ## License
 
-The code in this repository is under the [MIT license](LICENSE) (the year and names are placeholders to fill in).
+The code in this repository is under the [MIT license](LICENSE).
 
 The program has no network access and bundles no font, image, sound or engine from anyone else; the piece drawings and the
 app icon are original. It depends on third-party packages, all under MIT, Apache-2.0, BSD or ISC (a few permissive extras

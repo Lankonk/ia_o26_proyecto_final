@@ -33,35 +33,39 @@ pub const INF: i32 = 32000;
 pub const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 pub fn color(piece: Piece) -> usize {
-    todo!()
+    return (piece >> 3) as usize
 }
 
 pub fn kind(piece: Piece) -> Piece {
-    todo!()
+    return piece & !(1<<3)
 }
 
 pub fn make_piece(kind: Piece, color: usize) -> Piece {
-    todo!()
+    return kind + (8 * color) as Piece
 }
 
 pub fn row(sq: Square) -> usize {
-    todo!()
+    return sq / 8
 }
 
 pub fn col(sq: Square) -> usize {
-    todo!()
+    return sq % 8
 }
 
 pub fn square(row: usize, col: usize) -> Square {
-    todo!()
+    return  row + (8*col)
 }
 
 pub fn square_name(sq: Square) -> String {
-    todo!()
+    let tempCols = b"abcdefgh";
+    let tempCol = tempCols[col(sq)];
+    let tempRow = 8 - row(sq)
+    format!("{}{}", tempCol, tempRow)
+
 }
 
 pub fn parse_square(text: &str) -> Option<Square> {
-    todo!()
+    
 }
 
 pub fn encode_move(from: Square, to: Square, promo: Piece, flag: u32) -> Move {
