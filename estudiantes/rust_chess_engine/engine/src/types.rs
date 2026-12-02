@@ -53,41 +53,94 @@ pub fn col(sq: Square) -> usize {
 }
 
 pub fn square(row: usize, col: usize) -> Square {
-    return  row + (8*col)
+    return  col + (8*row)
 }
 
 pub fn square_name(sq: Square) -> String {
     let tempCols = b"abcdefgh";
-    let tempCol = tempCols[col(sq)];
-    let tempRow = 8 - row(sq)
+    let tempCol = tempCols[col(sq)] as char;
+    let tempRow = 8 - row(sq);
     format!("{}{}", tempCol, tempRow)
 
 }
 
 pub fn parse_square(text: &str) -> Option<Square> {
-    
+    if text.len() != 2 {return None}
+
+    let tempBytes = text.as_bytes();
+    if !(b'a'..=b'h').contains(&tempBytes[0]) || !(b'1'..=b'8').contains(&tempBytes[1]) {return None;}
+    let tempCol = (tempBytes[0] - b'a') as usize;
+    let tempRow = 8 - (tempBytes[1] - b'0') as usize;
+    Some(square(tempRow, tempCol))
+
 }
 
 pub fn encode_move(from: Square, to: Square, promo: Piece, flag: u32) -> Move {
-    todo!()
+    (from as u32) + ((to as u32) << 6) + ((promo as u32) << 12) + (flag << 15)
 }
 
 pub fn move_from(mv: Move) -> Square {
-    todo!()
+    (mv & 0x3F) as usize
 }
 
 pub fn move_to(mv: Move) -> Square {
-    todo!()
+    ((mv >> 6) & 0x3F) as usize
 }
 
 pub fn move_promo(mv: Move) -> Piece {
-    todo!()
+    ((mv >> 12) & 0x7) as Piece
 }
 
 pub fn move_flag(mv: Move) -> u32 {
-    todo!()
+    ((mv >> 15) & 0x7)
 }
 
 pub fn move_to_uci(mv: Move) -> String {
-    todo!()
+    let from = move_from(mv);
+    let to = move_to(mv);
+    let promo = move_promo(mv);
+    let mut text = format!("{}{}",square_name(from),square_name(to));
+
+    match promo {
+        KNIGHT => text.push('n'),
+        BISHOP => text.push('b'),
+        QUEEN => text.push('q'),
+        ROOK => text.push('r'),
+        _ => {}
+    }
+    return text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squares() {
+        assert_eq!(square(0, 0), 0);
+        assert_eq!(square(0, 7), 7);
+        assert_eq!(square(7, 0), 56);
+        assert_eq!(square_name(36), "e4");
+        assert_eq!(parse_square("e4"), Some(36));
+        assert_eq!(parse_square("h1"), Some(63));
+        assert_eq!(parse_square("-"), None);
+        assert_eq!(parse_square("e9"), None);
+    }
+
+    #[test]
+    fn moves() {
+        let mv = encode_move(12, 4, QUEEN, QUIET);
+        assert_eq!(move_from(mv), 12);
+        assert_eq!(move_to(mv), 4);
+        assert_eq!(move_promo(mv), QUEEN);
+        assert_eq!(move_flag(mv), QUIET);
+        assert_eq!(move_to_uci(mv), "e7e8q");
+    }
+
+    #[test]
+    fn pieces() {
+        let p = make_piece(KNIGHT, BLACK);
+        assert_eq!(color(p), BLACK);
+        assert_eq!(kind(p), KNIGHT);
+    }
 }
