@@ -14,6 +14,11 @@ pub const QUEEN: Piece = 5;
 pub const KING: Piece = 6;
 pub const BLACK_BIT: Piece = 8;
 
+pub const KNIGHT_DIRS: [(i32, i32); 8] = [(-2,-1), (-2,1), (-1,-2), (-1,2), (1,-2), (1,2), (2,-1), (2,1)];
+pub const KING_DIRS:   [(i32, i32); 8] = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)];
+pub const ROOK_DIRS:   [(i32, i32); 4] = [(-1,0), (1,0), (0,-1), (0,1)];
+pub const BISHOP_DIRS: [(i32, i32); 4] = [(-1,-1), (-1,1), (1,-1), (1,1)];
+
 pub const QUIET: u32 = 0;
 pub const CAPTURE: u32 = 1;
 pub const DOUBLE_PUSH: u32 = 2;
@@ -57,21 +62,21 @@ pub fn square(row: usize, col: usize) -> Square {
 }
 
 pub fn square_name(sq: Square) -> String {
-    let tempCols = b"abcdefgh";
-    let tempCol = tempCols[col(sq)] as char;
-    let tempRow = 8 - row(sq);
-    format!("{}{}", tempCol, tempRow)
+    let temp_cols = b"abcdefgh";
+    let temp_col = temp_cols[col(sq)] as char;
+    let temp_row = 8 - row(sq);
+    format!("{}{}", temp_col, temp_row)
 
 }
 
 pub fn parse_square(text: &str) -> Option<Square> {
     if text.len() != 2 {return None}
 
-    let tempBytes = text.as_bytes();
-    if !(b'a'..=b'h').contains(&tempBytes[0]) || !(b'1'..=b'8').contains(&tempBytes[1]) {return None;}
-    let tempCol = (tempBytes[0] - b'a') as usize;
-    let tempRow = 8 - (tempBytes[1] - b'0') as usize;
-    Some(square(tempRow, tempCol))
+    let temp_bytes = text.as_bytes();
+    if !(b'a'..=b'h').contains(&temp_bytes[0]) || !(b'1'..=b'8').contains(&temp_bytes[1]) {return None;}
+    let temp_col = (temp_bytes[0] - b'a') as usize;
+    let temp_row = 8 - (temp_bytes[1] - b'0') as usize;
+    Some(square(temp_row, temp_col))
 
 }
 
@@ -92,7 +97,7 @@ pub fn move_promo(mv: Move) -> Piece {
 }
 
 pub fn move_flag(mv: Move) -> u32 {
-    ((mv >> 15) & 0x7)
+    (mv >> 15) & 0x7
 }
 
 pub fn move_to_uci(mv: Move) -> String {
@@ -109,6 +114,14 @@ pub fn move_to_uci(mv: Move) -> String {
         _ => {}
     }
     return text
+}
+
+pub fn step(sq: Square, delta_row: i32, delta_col: i32) -> Option<Square>{
+    let r = row(sq) as i32 + delta_row;
+    let c = col(sq) as i32 + delta_col;
+
+    if r < 0 || r > 7 || c < 0 || c > 7 {return None};
+    Some(square(r as usize, c as usize))
 }
 
 #[cfg(test)]
