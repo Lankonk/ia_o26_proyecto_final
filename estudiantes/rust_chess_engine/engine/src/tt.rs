@@ -58,11 +58,11 @@ pub struct TranspositionTable {
 
 impl TranspositionTable {
     pub fn new(size_mb: usize) -> Self {
-        todo!()
+        TranspositionTable { entries: Vec::new() }
     }
 
     pub fn clear(&mut self) {
-        todo!()
+        {}
     }
 
     pub fn probe(&self, key: u64) -> Option<TtEntry> {
