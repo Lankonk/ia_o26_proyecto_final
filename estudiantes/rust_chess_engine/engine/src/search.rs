@@ -1,10 +1,9 @@
-use std::char::MAX;
-use std::io::empty;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use crate::board::Board;
-use crate::eval::{self, evaluate, piece_value};
+use crate::eval::{evaluate, piece_value};
 use crate::movegen::{MoveList, captures, legal_moves};
 use crate::time::{Limits, TimeManager};
 use crate::tt::TranspositionTable;
@@ -52,32 +51,55 @@ impl Searcher {
 
     pub fn search(&mut self, board: &Board, limits: &Limits, game_keys: &[u64]) -> SearchResult {
         self.nodes = 0;
-    let depth = limits.depth.unwrap_or(4);
+        self.time = Some(TimeManager::new(limits,board.side));
+        let max_depth = limits.depth.unwrap_or(MAX_PLY as u32 -1);
 
-    let mut best_move = 0;
+    let mut moves = legal_moves(board);
+    let mut best_move = moves.moves[0];
     let mut best_score = -INF;
-    let mut alpha = -INF;
-    let beta = INF;
+    let mut reached = 0;
 
-    for &mv in legal_moves(board).as_slice() {
-        let next = board.make_move(mv);
-        let score = -self.negamax(&next, depth as i32 - 1, -beta, -alpha, 1);
-        if score > best_score {
-            best_score = score;
-            best_move = mv;
+    for depth in 1..=max_depth{
+        self.order_moves(board,&mut moves, 0, best_move);
+
+        let mut depth_best_move = moves.moves[0];
+        let mut depth_best_score = -INF;
+        let mut alpha = -INF;
+        let mut beta = INF;
+
+        for &mv in moves.as_slice(){
+            let next = board.make_move(mv);
+            let score = -self.negamax(&next, depth as i32 -1, -beta, -alpha, 1);
+
+            if score > depth_best_score {
+                depth_best_score = score;
+                depth_best_move = mv;
+            }
+            if score > alpha{
+                alpha = score;
+            }
         }
-        if score > alpha {
-            alpha = score;
+
+        if self.stop.load(Ordering::Relaxed){break;}
+
+        best_move = depth_best_move;
+        best_score = depth_best_score;
+        reached = depth;
+
+        self.print_info(depth, best_score,best_move);
+
+        if let Some(tm) = &self.time{
+            if tm.soft_expired(){break;}
         }
     }
 
-    println!("info depth {} score cp {} nodes {}", depth, best_score, self.nodes);
-    SearchResult { best: best_move, score: best_score, depth }
+    SearchResult{best: best_move, score: best_score, depth: reached}
     }
 
     fn negamax(&mut self, board: &Board, depth: i32, mut alpha: i32, beta: i32, ply: usize) -> i32 {
         self.nodes += 1;
 
+        if self.should_stop(){return 0;}
         if depth <= 0 {return self.quiescence(board, alpha, beta, ply)};
 
         let mut moves = legal_moves(board);
@@ -96,6 +118,7 @@ impl Searcher {
 
     fn quiescence(&mut self, board: &Board,mut alpha: i32, beta: i32, ply: usize) -> i32 {
         self.nodes += 1;
+        if self.should_stop() {return 0;}
         let mut caps = captures(board);
         let best_non_capture = evaluate(board);
 
@@ -148,10 +171,22 @@ impl Searcher {
     }
 
     fn should_stop(&mut self) -> bool {
-        todo!()
+        if self.nodes % 2048 == 0{
+            if let Some(tm) = &self.time{
+                if tm.hard_expired(){
+                    self.stop.store(true,Ordering::Relaxed);
+                }
+            }
+        }
+        self.stop.load(Ordering::Relaxed)
     }
 
-    fn print_info(&self, depth: u32, score: i32) {
-        todo!()
+    fn print_info(&self, depth: u32, score: i32, best: Move) {
+        let ms = match &self.time{
+            Some(tm) => tm.elapsed_ms(),
+            None => 0,
+        };
+        let nps = self.nodes * 1000 / ms.max(1);
+        println!("info depth {} score cp {} nodes {} nps {} time {} pv {}", depth, score, self.nodes, nps, ms, move_to_uci(best));
     }
 }
