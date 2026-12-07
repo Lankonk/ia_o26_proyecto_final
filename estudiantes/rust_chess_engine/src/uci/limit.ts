@@ -16,13 +16,19 @@ export const DEPTH_SAFETY_MS = 120_000;
 /** UCI has no "no clock", so a side without one is reported as having a day left. */
 const MAX_CLOCK_MS = 86_400_000;
 
-export function goCommand(limit: ThinkLimit, clocks?: Clocks): string {
+/**
+ * The `go` command for an engine with this limit. With a clock, `clocks` is the time left and `increments` the
+ * increment of each side, as the game's clock really has them (the two sides may differ); without `increments`
+ * both sides are assumed to use this limit's increment.
+ */
+export function goCommand(limit: ThinkLimit, clocks?: Clocks, increments?: Clocks): string {
   switch (limit.kind) {
     case "movetime": return `go movetime ${limit.ms}`;
     case "depth": return `go depth ${limit.depth}`;
     case "clock": {
       const ms = (t: number) => Math.min(MAX_CLOCK_MS, Math.max(1, Math.round(t)));
-      return `go wtime ${ms(clocks!.w)} btime ${ms(clocks!.b)} winc ${limit.incMs} binc ${limit.incMs}`;
+      const inc = (t: number | undefined) => Math.max(0, Math.round(t ?? limit.incMs));
+      return `go wtime ${ms(clocks!.w)} btime ${ms(clocks!.b)} winc ${inc(increments?.w)} binc ${inc(increments?.b)}`;
     }
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "./board/Board.tsx";
 import type { BoardApi, Highlight } from "./board/Board.tsx";
 import { place } from "./game/editor.ts";
@@ -22,6 +22,7 @@ import { useSettings } from "./ui/settings.ts";
 import { SidePanel } from "./ui/SidePanel.tsx";
 
 const START = startPosition();
+const NO_MOVES: Move[] = [];
 
 export default function App() {
   const game = useGame();
@@ -37,7 +38,7 @@ export default function App() {
 
   // Every move that is actually played, human or engine, goes through here.
   const playMove = (m: Move) => {
-    match.moved(game.position.turn);
+    if (!match.moved(game.position.turn)) return; // the mover's flag had already fallen
     board.current?.move(m);
     game.play(m);
   };
@@ -64,10 +65,15 @@ export default function App() {
     board.current?.setHighlights(marks);
   }, [game.moves, game.status, game.position, match.halt, pm.premove, editing]);
 
-  // The engine's current best move, as an arrow. Only for the position it is searching right now.
+  // The engine's current best move, as an arrow. Only for the position it is searching right now. Engines report
+  // many times a second, so the board is only told when the arrow actually changes.
+  const shownArrow = useRef("");
   useEffect(() => {
     const search = match.searches[game.position.turn];
     const best = !editing && showArrow && search?.pos === game.position ? parseUciMove(game.position, search.info.pv?.[0] ?? "") : null;
+    const key = best ? moveToUci(best) : "";
+    if (key === shownArrow.current) return;
+    shownArrow.current = key;
     board.current?.setArrows(best ? [{ from: best.from, to: best.to, kind: "engine" }] : []);
   }, [match.searches, game.position, showArrow, editing]);
 
@@ -81,6 +87,11 @@ export default function App() {
     if (setup.mode === "hve") board.current?.setOrientation(setup.humanSide);
     void match.begin(setup, pos);
   };
+
+  // On launch, start the game the saved setup describes, so what is shown in Game setup is what is played.
+  useEffect(() => {
+    if (setup.mode !== "hvh") newGame();
+  }, []);
   /** Start a game from FEN text. Returns an error message, or null when it worked. */
   const newGameFromFen = (fen: string) => {
     try {
@@ -129,6 +140,19 @@ export default function App() {
   const latest = match.newest ? match.searches[match.newest] : undefined;
   const evalScore = latest?.info.score ? whiteScore(latest.info.score, latest.pos.turn) : null;
 
+  // The board re-renders only when its own props change, so its move handler must keep one identity. It reads the
+  // newest state through a ref, and plays nothing that is not legal right now (a promotion picked from a dialog
+  // that was opened for an earlier position, for example).
+  const onBoardMove = useRef<(m: Move) => void>(() => {});
+  onBoardMove.current = (m: Move) => {
+    if (waitingForEngine) return pm.queue(m);
+    pm.cancel();
+    const legal = match.canHumanMove ? parseUciMove(game.position, moveToUci(m)) : null;
+    if (legal) playMove(legal);
+  };
+  const handleBoardMove = useCallback((m: Move) => onBoardMove.current(m), []);
+  const legalForBoard = editing ? NO_MOVES : match.canHumanMove ? game.legal : premoves;
+
   return (
     <main className="app">
       <div className="board-col">
@@ -140,12 +164,8 @@ export default function App() {
             onOrientationChange={setFlipped}
             animationMs={animationMs}
             premove={waitingForEngine}
-            legalMoves={editing ? [] : match.canHumanMove ? game.legal : premoves}
-            onMove={(m) => {
-              if (waitingForEngine) return pm.queue(m);
-              pm.cancel();
-              playMove(m);
-            }}
+            legalMoves={legalForBoard}
+            onMove={handleBoardMove}
             onSquareClick={editing ? (s) => edit(place(editing.pos, editing.tool, s)) : undefined}
           />
         </div>

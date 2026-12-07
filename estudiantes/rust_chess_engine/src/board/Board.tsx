@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useReducer, useRef, useState } from "react";
+import { memo, useEffect, useImperativeHandle, useReducer, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, Ref } from "react";
 import { col, colorOf, isCastle, isEnPassant, row, sq } from "../rules/index.ts";
 import type { Board as BoardArray, Color, Move, Piece, Position, Promo, Square } from "../rules/index.ts";
@@ -89,6 +89,9 @@ function applyMove(items: Item[], m: Move, instant: boolean, fade: boolean): Ite
 const toggled = <T,>(list: T[], item: T, same: (a: T, b: T) => boolean) =>
   list.some((x) => same(x, item)) ? list.filter((x) => !same(x, item)) : [...list, item];
 
+const sameArrows = (a: Arrow[], b: Arrow[]) =>
+  a.length === b.length && a.every((x, i) => x.from === b[i].from && x.to === b[i].to && x.kind === b[i].kind);
+
 const FILES = "abcdefgh";
 
 /** A straight arrow from (x1, y1) to (x2, y2) in board units, with a triangular head. */
@@ -105,7 +108,7 @@ function ArrowShape({ x1, y1, x2, y2, kind, preview }: { x1: number; y1: number;
   );
 }
 
-export function Board({ ref, initialPosition, onOrientationChange, legalMoves, onMove, animationMs = 200, premove = false, onSquareClick }: BoardProps) {
+function BoardView({ ref, initialPosition, onOrientationChange, legalMoves, onMove, animationMs = 200, premove = false, onSquareClick }: BoardProps) {
   const svg = useRef<SVGSVGElement>(null);
   const [items, setItems] = useState(() => itemsOf(initialPosition));
   const [flipped, setFlipped] = useState(false);
@@ -144,12 +147,14 @@ export function Board({ ref, initialPosition, onOrientationChange, legalMoves, o
       }
       setSelected(null);
       setDrag(null);
+      setPromo(null); // a promotion dialog belongs to the old position too
       clearMarks(); // the player's arrows belong to the old position
     },
     flip: () => setFlipped((f) => !f),
     setOrientation: (color) => setFlipped(color === "b"),
     setHighlights,
-    setArrows,
+    // Keep the current array when nothing changed, so an identical update does not re-render the board.
+    setArrows: (next: Arrow[]) => setArrows((cur) => (sameArrows(cur, next) ? cur : next)),
   }), []);
 
   useEffect(() => onOrientationChange?.(flipped), [flipped]);
@@ -358,3 +363,6 @@ export function Board({ ref, initialPosition, onOrientationChange, legalMoves, o
     </svg>
   );
 }
+
+/** The board only re-renders when its own props change (not on every clock tick or engine report of the app). */
+export const Board = memo(BoardView);

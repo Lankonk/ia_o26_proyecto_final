@@ -71,3 +71,25 @@ it("formats time", () => {
   expect(formatClock(-5)).toBe("0:00.0");
   expect(formatClock(Infinity)).toBe("∞");
 });
+
+it("never lets the increment undo a flag that has already fallen", () => {
+  const { clock, advance } = clockAt({ w: 1_000, b: 60_000 }, { w: 3_000, b: 3_000 });
+  clock.start("w");
+  advance(1_500); // White is 0.5 s over, but no tick has noticed yet
+  expect(clock.moved("w")).toBe(false);
+  expect(clock.read().w).toBe(-500); // no increment added
+  expect(clock.flagged()).toBe("w");
+});
+
+it("adds the increment when the mover still had time", () => {
+  const { clock, advance } = clockAt({ w: 1_000, b: 60_000 }, { w: 3_000, b: 3_000 });
+  clock.start("w");
+  advance(900);
+  expect(clock.moved("w")).toBe(true);
+  expect(clock.read().w).toBe(3_100);
+});
+
+it("reports each side's own increment", () => {
+  const { clock } = clockAt({ w: 60_000, b: Infinity }, { w: 2_000, b: 0 });
+  expect(clock.increments()).toEqual({ w: 2_000, b: 0 });
+});

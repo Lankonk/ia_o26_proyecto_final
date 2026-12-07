@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { comparePerft, rowsDiffer } from "../debug/perft.ts";
 import { divide, loadFen, makeMove, parseUciMove, startPosition } from "../rules/index.ts";
-import { EngineError, TimeoutError, UciEngine } from "./engine.ts";
+import { CancelledError, EngineError, TimeoutError, UciEngine } from "./engine.ts";
+import type { Bridge, EngineEvent } from "./bridge.ts";
 import type { LogDir } from "./engine.ts";
 import type { Info } from "./protocol.ts";
 import { bestMoveOf } from "./protocol.ts";
@@ -204,5 +205,44 @@ describe("quitting", () => {
     engine.kill();
     await new Promise((r) => setTimeout(r, 200));
     expect(engine.alive).toBe(false);
+  });
+});
+
+/** A bridge whose `position` command only goes through when the test says so (a slow IPC call). */
+class SlowPositionBridge implements Bridge {
+  sent: string[] = [];
+  holdPosition = true;
+  private onEvent: (e: EngineEvent) => void = () => {};
+  private release: (() => void) | null = null;
+  async start(_id: string, _path: string, onEvent: (e: EngineEvent) => void) { this.onEvent = onEvent; }
+  async send(_id: string, line: string) {
+    this.sent.push(line);
+    const reply = (text: string) => setTimeout(() => this.onEvent({ kind: "line", text }), 1);
+    if (line === "uci") reply("uciok");
+    if (line === "isready") reply("readyok");
+    if (line.startsWith("position") && this.holdPosition) await new Promise<void>((r) => { this.release = r; });
+    if (line.startsWith("go")) reply("bestmove e2e4");
+    if (line === "stop") reply("bestmove e2e4");
+  }
+  async stop() {}
+  letPositionThrough() { this.release?.(); }
+}
+
+describe("cancel before go", () => {
+  it("never sends go (or a useless stop) when cancelled while position is still being sent", async () => {
+    const slow = new SlowPositionBridge();
+    const engine = new UciEngine("slow", slow);
+    await engine.start("/fake");
+    const search = engine.search(START, "go movetime 1000", 5_000);
+    await new Promise((r) => setTimeout(r, 5));
+    engine.cancel(); // `position` has not finished sending yet
+    slow.letPositionThrough();
+    await expect(search).rejects.toBeInstanceOf(CancelledError);
+    expect(slow.sent).not.toContain("go movetime 1000");
+    expect(slow.sent).not.toContain("stop");
+
+    slow.holdPosition = false; // the next search runs normally
+    await expect(engine.search(START, "go movetime 50", 5_000)).resolves.toBe("bestmove e2e4");
+    expect(slow.sent.filter((l) => l.startsWith("go"))).toEqual(["go movetime 50"]);
   });
 });

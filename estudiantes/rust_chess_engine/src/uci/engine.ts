@@ -13,6 +13,8 @@ export interface EngineHooks {
 
 export class EngineError extends Error {}
 export class TimeoutError extends EngineError {}
+/** A search was cancelled before its `go` was sent, so no `bestmove` will come. */
+export class CancelledError extends EngineError {}
 
 let engineCount = 0;
 /** A process id that has never been used before, e.g. "white#3". Never reuse an id after quit/kill. */
@@ -48,6 +50,10 @@ export class UciEngine {
   private readonly hooks: EngineHooks;
   private readonly waiters = new Set<Waiter>();
   private searching: Promise<unknown> | null = null;
+  /** The current search's `go` has been sent (so `stop` means something to the engine). */
+  private goSent = false;
+  /** cancel() was called before `go` went out: do not send it. */
+  private cancelBeforeGo = false;
   private quitting = false;
   private markExited!: () => void;
   private readonly exited = new Promise<void>((resolve) => { this.markExited = resolve; });
@@ -110,9 +116,14 @@ export class UciEngine {
     return parsePerftOutput(lines);
   }
 
-  /** Ask a running search to stop now. Its `bestmove` still arrives and settles the pending search(). */
+  /**
+   * Ask a running search to stop now. Its `bestmove` still arrives and settles the pending search(). If `go` has not
+   * been sent yet, it never is: a `stop` sent before `go` would be ignored and the engine would then search in full.
+   */
   cancel() {
-    if (this.searching) this.sendAll("stop").catch(() => {});
+    if (!this.searching) return;
+    if (this.goSent) this.sendAll("stop").catch(() => {});
+    else this.cancelBeforeGo = true;
   }
 
   /** `quit`, then kill the process if it has not left within a moment. Resolves once it is gone. */
@@ -141,12 +152,27 @@ export class UciEngine {
 
   private async runSearch(position: string, go: string, timeoutMs: number, stopGraceMs: number): Promise<string> {
     const isBestMove = (line: string) => line.startsWith("bestmove");
+    this.goSent = false;
+    this.cancelBeforeGo = false;
+    const reply = this.waitFor(isBestMove, timeoutMs, "bestmove");
+    reply.promise.catch(() => {}); // reported below
     try {
-      return await this.request([position, go], isBestMove, timeoutMs, "bestmove");
+      await this.sendAll(position);
+      if (this.cancelBeforeGo) {
+        this.hooks.onLog?.("sys", "search cancelled before go: not sending it");
+        reply.abandon(new CancelledError("search cancelled before go"));
+        return await reply.promise;
+      }
+      this.goSent = true;
+      await this.sendAll(go);
+      return await reply.promise;
     } catch (e) {
       if (!(e instanceof TimeoutError)) throw e;
       this.hooks.onLog?.("sys", `no bestmove within ${timeoutMs} ms: sending stop`);
       return await this.request(["stop"], isBestMove, stopGraceMs, "bestmove after stop");
+    } finally {
+      this.goSent = false;
+      this.cancelBeforeGo = false;
     }
   }
 
@@ -159,19 +185,33 @@ export class UciEngine {
   }
 
   private expect(test: (line: string) => boolean, timeoutMs: number, what: string): Promise<string> {
-    return new Promise((resolve, reject) => {
+    return this.waitFor(test, timeoutMs, what).promise;
+  }
+
+  /** Wait for a line, with a way to stop waiting early (`abandon` rejects the promise with `error`). */
+  private waitFor(test: (line: string) => boolean, timeoutMs: number, what: string) {
+    let waiter: Waiter | undefined;
+    const promise = new Promise<string>((resolve, reject) => {
       if (!this.alive) return reject(new EngineError("engine is not running"));
-      const waiter: Waiter = {
+      const w: Waiter = {
         test,
         resolve,
         reject,
         timer: setTimeout(() => {
-          this.waiters.delete(waiter);
+          this.waiters.delete(w);
           reject(new TimeoutError(`no ${what} within ${timeoutMs} ms`));
         }, timeoutMs),
       };
-      this.waiters.add(waiter);
+      waiter = w;
+      this.waiters.add(w);
     });
+    const abandon = (error: Error) => {
+      if (!waiter || !this.waiters.has(waiter)) return;
+      clearTimeout(waiter.timer);
+      this.waiters.delete(waiter);
+      waiter.reject(error);
+    };
+    return { promise, abandon };
   }
 
   private async sendAll(...lines: string[]) {

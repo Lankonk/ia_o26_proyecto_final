@@ -8,7 +8,7 @@ import type { Clocks } from "../uci/limit.ts";
 import { engineLog } from "../uci/log.ts";
 import { bestMoveOf, positionCommand } from "../uci/protocol.ts";
 import type { Info } from "../uci/protocol.ts";
-import { ChessClock } from "./clock.ts";
+import { ChessClock, formatClock } from "./clock.ts";
 import type { EngineConfig, Setup } from "./setup.ts";
 import type { Game } from "./useGame.ts";
 
@@ -163,6 +163,7 @@ export function useMatch(game: Game, playMove: (m: Move) => void) {
     setClocks(null);
     setHalt(null);
     setThinking(false);
+    setStarting(false); // an engine launch still pending from an earlier game no longer counts
     setPlayers(HUMANS);
     setPaused(false);
     resetSearch();
@@ -174,6 +175,12 @@ export function useMatch(game: Game, playMove: (m: Move) => void) {
     // Which colours the engines play, and which configuration each uses.
     const seats: Color[] = setup.mode === "eve" ? ["w", "b"] : [setup.humanSide === "w" ? "b" : "w"];
     const configFor = (c: Color) => (setup.mode === "eve" && c === "b" ? setup.engines[1] : setup.engines[0]);
+    const missing = seats.filter((c) => !configFor(c).path.trim());
+    if (missing.length > 0) {
+      const which = setup.mode === "eve" ? missing.map((c) => `the ${sideName(c)} engine`).join(" and ") : "the engine";
+      stopGame({ kind: "error", text: `Choose a path for ${which} in Game setup, then press New game.` });
+      return;
+    }
     setStarting(true);
     try {
       const engines = await launchSeats(seats, configFor, setup.mode === "eve");
@@ -221,7 +228,9 @@ export function useMatch(game: Game, playMove: (m: Move) => void) {
     }
     c.start(game.position.turn);
     const tick = () => {
-      setClocks(c.read());
+      const now = c.read();
+      // Only re-render when the clock text changes: once a second, ten times a second below ten seconds.
+      setClocks((shown) => (shown && formatClock(shown.w) === formatClock(now.w) && formatClock(shown.b) === formatClock(now.b) ? shown : now));
       const flagged = c.flagged();
       if (flagged) stopGame({ kind: "result", text: `${sideName(flagged)} loses on time` });
     };
@@ -240,7 +249,7 @@ export function useMatch(game: Game, playMove: (m: Move) => void) {
     }
     const { engine, cfg } = player;
     const times = clock.current?.read();
-    const sent = [positionCommand(game.positions[0], game.moves), goCommand(cfg.limit, times)];
+    const sent = [positionCommand(game.positions[0], game.moves), goCommand(cfg.limit, times, clock.current?.increments())];
     let cancelled = false;
     let hold: ReturnType<typeof setTimeout> | undefined;
     resetSearch(color, pos);
@@ -281,8 +290,17 @@ export function useMatch(game: Game, playMove: (m: Move) => void) {
     /** The user may move now: the game is on, and it is a human's turn. */
     canHumanMove: ongoing && !starting && players[game.position.turn].kind === "human",
     stop: () => stopGame({ kind: "result", text: "Game stopped" }),
-    /** Call after every move so the mover's clock stops and gets its increment. */
-    moved: (mover: Color) => clock.current?.moved(mover),
+    /**
+     * Call before playing every move: the mover's clock stops and gets its increment. Returns false (and ends the
+     * game) if the mover had already run out of time, in which case the move must not be played.
+     */
+    moved: (mover: Color) => {
+      if (clock.current?.moved(mover) === false) {
+        stopGame({ kind: "result", text: `${sideName(mover)} loses on time` });
+        return false;
+      }
+      return true;
+    },
     /** After taking moves back: the clock keeps its time but runs for the side to move. */
     afterUndo: (turn: Color) => clock.current?.start(turn),
     /** Kill every engine (call when the app's window goes away). */
