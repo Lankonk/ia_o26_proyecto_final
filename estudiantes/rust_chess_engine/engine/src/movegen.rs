@@ -168,12 +168,18 @@ pub fn legal_moves(board: &Board) -> MoveList {
 }
 
 pub fn captures(board: &Board) -> MoveList {
+    let mut pseudo = MoveList::new();
+    pseudo_legal_moves(board,&mut pseudo);
+    
     let mut list = MoveList::new();
-    for &mv in legal_moves(board).as_slice() {
+    for &mv in pseudo.as_slice() {
         let flag = move_flag(mv);
-        if flag == CAPTURE || flag == EN_PASSANT || move_promo(mv) != EMPTY {
-            list.push(mv);
+        if !(flag == CAPTURE || flag == EN_PASSANT || move_promo(mv) != EMPTY) {
+            continue;
         }
+        let next = board.make_move(mv);
+
+        if !next.is_attacked(next.king[board.side],next.side){list.push(mv);}
     }
     list
 }
