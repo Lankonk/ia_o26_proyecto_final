@@ -51,34 +51,37 @@ impl Searcher {
 
     pub fn search(&mut self, board: &Board, limits: &Limits, game_keys: &[u64]) -> SearchResult {
         self.nodes = 0;
+        self.keys = game_keys.to_vec();
         self.time = Some(TimeManager::new(limits,board.side));
         let max_depth = limits.depth.unwrap_or(MAX_PLY as u32 -1);
 
-    let mut moves = legal_moves(board);
-    let mut best_move = moves.moves[0];
-    let mut best_score = -INF;
-    let mut reached = 0;
+        let mut moves = legal_moves(board);
+        let mut best_move = moves.moves[0];
+        let mut best_score = -INF;
+        let mut reached = 0;
 
-    for depth in 1..=max_depth{
-        self.order_moves(board,&mut moves, 0, best_move);
+        for depth in 1..=max_depth{
+            self.order_moves(board,&mut moves, 0, best_move);
 
-        let mut depth_best_move = moves.moves[0];
-        let mut depth_best_score = -INF;
-        let mut alpha = -INF;
-        let mut beta = INF;
+            let mut depth_best_move = moves.moves[0];
+            let mut depth_best_score = -INF;
+            let mut alpha = -INF;
+            let beta = INF;
 
-        for &mv in moves.as_slice(){
-            let next = board.make_move(mv);
-            let score = -self.negamax(&next, depth as i32 -1, -beta, -alpha, 1);
+            for &mv in moves.as_slice(){
+                let next = board.make_move(mv);
+                self.keys.push(next.hash);
+                let score = -self.negamax(&next, depth as i32 -1, -beta, -alpha, 1);
+                self.keys.pop();
 
-            if score > depth_best_score {
-                depth_best_score = score;
-                depth_best_move = mv;
+                if score > depth_best_score {
+                    depth_best_score = score;
+                    depth_best_move = mv;
+                }
+                if score > alpha{
+                    alpha = score;
+                }
             }
-            if score > alpha{
-                alpha = score;
-            }
-        }
 
         if self.stop.load(Ordering::Relaxed){break;}
 
@@ -100,6 +103,7 @@ impl Searcher {
         self.nodes += 1;
 
         if self.should_stop(){return 0;}
+        if ply > 0 && self.is_draw(board, ply){return 0;}
         if depth <= 0 {return self.quiescence(board, alpha, beta, ply)};
 
         let mut moves = legal_moves(board);
@@ -109,7 +113,9 @@ impl Searcher {
         self.order_moves(board,&mut moves,ply,0);
         for &mv in moves.as_slice(){
             let next = board.make_move(mv);
+            self.keys.push(next.hash);
             let score = -self.negamax(&next, depth-1, -beta, -alpha, ply + 1);
+            self.keys.pop();
             if score >= beta {return beta;}
             if score > alpha {alpha = score;}
         }
@@ -167,7 +173,14 @@ impl Searcher {
     }
 
     fn is_draw(&self, board: &Board, ply: usize) -> bool {
-        todo!()
+        if board.halfmove >= 100{return true;}
+
+        let n = self.keys.len();
+
+        for i in 0..n.saturating_sub(1){
+            if self.keys[i] == board.hash{return true;}
+        }
+        return false;
     }
 
     fn should_stop(&mut self) -> bool {

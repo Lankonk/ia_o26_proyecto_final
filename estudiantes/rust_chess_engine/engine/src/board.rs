@@ -1,4 +1,7 @@
+use std::process::Termination;
+
 use crate::types::*;
+use crate ::tt::{ZOBRIST};
 
 #[derive(Clone, Copy)]
 pub struct Board {
@@ -81,6 +84,7 @@ impl Board {
         board.halfmove = halfmove.parse().unwrap_or(0);
         board.fullmove = fullmoves.parse().unwrap_or(1);
 
+        board.hash = ZOBRIST.hash((&board));
         Ok(board)
     }
 
@@ -149,6 +153,11 @@ impl Board {
         let promo = move_promo(mv);
         let piece = temp.squares[from];
         let side = temp.side;
+        let z = &*ZOBRIST;
+        let mut h = self.hash;
+        let victim = temp.squares[to];
+        let old_castling = temp.castling;
+        let old_ep = temp.ep;
         let capture_happened = temp.squares[to] != EMPTY || flag == EN_PASSANT;
 
         if kind(piece) == PAWN || capture_happened {
@@ -157,17 +166,23 @@ impl Board {
             temp.halfmove +=1;
         }
 
+        h^= z.pieces[piece as usize][from];
+        if victim != EMPTY{h^= z.pieces[victim as usize][to];}
         temp.squares[to] = piece;
         temp.squares[from] = EMPTY;
         if side == BLACK {temp.fullmove += 1;}
-        if promo != EMPTY {
-            temp.squares[to] = make_piece(promo, side);
-        }
+        let placed = if promo != EMPTY {make_piece(promo, side)} else {piece};
+        temp.squares[to] = placed;
+        h ^= z.pieces[placed as usize][to];
         if flag == EN_PASSANT {
-            temp.squares[square(row(from), col(to))] = EMPTY;
+            let cap_sq = square(row(from),col(to));
+            h^= z.pieces[temp.squares[cap_sq] as usize][cap_sq];
+            temp.squares[cap_sq] = EMPTY;
         }
         temp.ep = None;
         if flag == DOUBLE_PUSH{temp.ep = Some((from+to)/2)}
+        if let Some(sq) = old_ep {h^= z.ep_file[col(sq)];}
+        if let Some(sq) = temp.ep {h^= z.ep_file[col(sq)];}
         
         for sq in [from,to]{
             match sq{
@@ -180,19 +195,30 @@ impl Board {
                 _ => {}
             }
         }
+        h^= z.castling[old_castling as usize];
+        h^= z.castling[temp.castling as usize];
         if flag == CASTLE{
             let r = row(from);
             if(col(to)) == 6{
-                temp.squares[square(r,5)] = temp.squares[square(r,7)];
-                temp.squares[square(r,7)] = EMPTY;
+                let rook = temp.squares[square(r,7)];
+                h^= z.pieces[rook as usize][square(r,7)];
+                h^= z.pieces[rook as usize][square(r, 5)];
+                temp.squares[square(r, 5)] = rook;
+                temp.squares[square(r, 7)] = EMPTY;
             } else{
-                temp.squares[square(r,3)] = temp.squares[square(r,0)];
+                let rook = temp.squares[square(r,0)];
+                h^= z.pieces[rook as usize][square(r,3)];
+                h^= z.pieces[rook as usize][square(r, 0)];
+                temp.squares[square(r, 3)] = rook;
                 temp.squares[square(r, 0)] = EMPTY;
             }
         }
         if kind(piece) == KING{temp.king[side] = to;}
 
         temp.side ^=1;
+        h ^= z.black_to_move;
+        temp.hash = h;
+        debug_assert_eq!(temp.hash,ZOBRIST.hash(&temp));
         temp
     }
 
