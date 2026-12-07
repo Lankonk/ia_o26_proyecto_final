@@ -22,7 +22,9 @@ pub enum EngineEvent {
 
 struct Engine {
     child: Child,
-    stdin: ChildStdin,
+    /// Behind its own lock so a write never holds the shared map lock: if this engine stops reading its
+    /// input and the write blocks, the other engines (and stopping this one) still work.
+    stdin: Arc<Mutex<ChildStdin>>,
 }
 
 /// Running engines by id (the frontend uses one id per engine, so two can run at once).
@@ -39,7 +41,7 @@ fn for_each_line(reader: impl Read, mut f: impl FnMut(String)) {
 
 fn kill(mut engine: Engine) {
     drop(engine.stdin); // EOF on stdin makes a well-behaved engine quit by itself
-    let _ = engine.child.kill();
+    let _ = engine.child.kill(); // also ends a write that is stuck on this engine (it fails with a broken pipe)
     let _ = engine.child.wait();
 }
 
@@ -76,7 +78,7 @@ impl Engines {
         let stdout = child.stdout.take().expect("stdout was piped");
         let stderr = child.stderr.take().expect("stderr was piped");
         let pid = child.id();
-        self.0.lock().unwrap().insert(id.to_string(), Engine { child, stdin });
+        self.0.lock().unwrap().insert(id.to_string(), Engine { child, stdin: Arc::new(Mutex::new(stdin)) });
 
         let emit = Arc::new(emit);
         let emit_stderr = emit.clone();
@@ -96,11 +98,17 @@ impl Engines {
         Ok(())
     }
 
+    /// Write one line to the engine's stdin. The shared map is locked only to find the engine, never during
+    /// the write, which can block for as long as the engine does not read.
     pub fn send(&self, id: &str, line: &str) -> Result<(), String> {
-        let mut map = self.0.lock().unwrap();
-        let engine = map.get_mut(id).ok_or_else(|| format!("engine '{id}' is not running"))?;
-        writeln!(engine.stdin, "{line}")
-            .and_then(|_| engine.stdin.flush())
+        let stdin = {
+            let map = self.0.lock().unwrap();
+            let engine = map.get(id).ok_or_else(|| format!("engine '{id}' is not running"))?;
+            engine.stdin.clone()
+        }; // map lock released here
+        let mut stdin = stdin.lock().unwrap();
+        writeln!(stdin, "{line}")
+            .and_then(|_| stdin.flush())
             .map_err(|e| format!("cannot write to engine '{id}': {e}"))
     }
 
@@ -217,6 +225,34 @@ mod tests {
         engines.send("a", "isready").unwrap(); // the new engine must not be removed by the old one's cleanup
         until(&new, line("readyok"));
         engines.kill_all();
+    }
+
+    /// An engine that never reads its input makes a large write block. That must not freeze the other
+    /// engines, and stopping the stuck engine must end the blocked write.
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_engine_does_not_block_the_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let script = std::env::temp_dir().join(format!("stuck-engine-{}.sh", std::process::id()));
+        std::fs::write(&script, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let engines = Arc::new(Engines::default());
+        engines.start("stuck", script.to_str().unwrap(), |_| {}).unwrap();
+        let writer = {
+            let engines = engines.clone();
+            thread::spawn(move || engines.send("stuck", &"x".repeat(1 << 20))) // far more than a pipe holds
+        };
+        thread::sleep(Duration::from_millis(200)); // let the write fill the pipe and block
+
+        let rx = start(&engines, "b"); // start() locks the map: it would wait forever on the old code
+        engines.send("b", "isready").unwrap();
+        until(&rx, line("readyok"));
+
+        engines.stop("stuck");
+        assert!(writer.join().unwrap().is_err(), "the blocked write fails once the engine is gone");
+        engines.kill_all();
+        let _ = std::fs::remove_file(&script);
     }
 
     #[test]
