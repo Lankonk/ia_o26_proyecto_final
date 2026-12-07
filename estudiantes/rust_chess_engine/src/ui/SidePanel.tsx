@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { formatClock } from "../game/clock.ts";
 import { Section } from "./Section.tsx";
@@ -62,12 +62,22 @@ export function SidePanel(p: Props) {
   useEffect(() => { setFenText(fen); setFenError(null); }, [p.position]);
 
   // Pair moves into numbered rows; the first row has an empty white cell if the game starts with Black to move.
-  const offset = p.start.turn === "b" ? 1 : 0;
-  const rows = Array.from({ length: p.lans.length === 0 ? 0 : Math.ceil((p.lans.length + offset) / 2) }, (_, i) => ({
-    number: p.start.fullmove + i,
-    white: i === 0 && offset ? "…" : p.lans[2 * i - offset],
-    black: p.lans[2 * i + 1 - offset],
-  }));
+  const rows = useMemo(() => {
+    const offset = p.start.turn === "b" ? 1 : 0;
+    return Array.from({ length: p.lans.length === 0 ? 0 : Math.ceil((p.lans.length + offset) / 2) }, (_, i) => ({
+      number: p.start.fullmove + i,
+      white: i === 0 && offset ? "…" : p.lans[2 * i - offset],
+      black: p.lans[2 * i + 1 - offset],
+    }));
+  }, [p.lans, p.start]);
+
+  // Keep the newest move in view, unless the player has scrolled up to look at earlier ones.
+  const moveList = useRef<HTMLOListElement>(null);
+  const followLatest = useRef(true);
+  useEffect(() => {
+    const el = moveList.current;
+    if (el && followLatest.current) el.scrollTop = el.scrollHeight;
+  }, [p.lans.length]);
 
   const seats = engineSeats(p.players).length;
   const engineGame = seats > 0, bothEngines = seats === 2;
@@ -128,7 +138,10 @@ export function SidePanel(p: Props) {
       {p.engine}
       <Section title="Game setup">{p.setup}</Section>
       <Section title="Appearance">{p.settings}</Section>
-      <ol className="moves" aria-label="Moves">
+      <ol
+        className="moves" aria-label="Moves" ref={moveList}
+        onScroll={(e) => { const el = e.currentTarget; followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+      >
         {rows.map((r) => (
           <li key={r.number}><span className="num">{r.number}.</span><span>{r.white}</span><span>{r.black}</span></li>
         ))}

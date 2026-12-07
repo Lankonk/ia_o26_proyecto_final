@@ -38,11 +38,21 @@ export class ChessClock {
     this.running = null;
   }
 
-  /** `side` has just moved: its clock stops and gets its increment, and the opponent's starts. */
-  moved(side: Color) {
+  /**
+   * `side` has just moved: its clock stops and gets its increment, and the opponent's starts. Returns false, and
+   * changes nothing more, if `side` had already run out of time: a flag is never undone by the increment.
+   */
+  moved(side: Color): boolean {
     this.stop();
+    if (this.left[side] <= 0) return false;
     this.left[side] += this.incMs[side];
     this.start(other(side));
+    return true;
+  }
+
+  /** Each side's increment (0 for a side without a clock). */
+  increments(): Clocks {
+    return { ...this.incMs };
   }
 
   /** The side that has run out of time, if any. */
