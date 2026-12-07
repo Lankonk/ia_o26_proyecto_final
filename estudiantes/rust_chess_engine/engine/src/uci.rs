@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 use crate::board::Board;
+use crate::book::{Book, time_seed};
 use crate::movegen::{divide, legal_moves};
 use crate::search::Searcher;
 use crate::time::Limits;
-use crate::tt::TranspositionTable;
+use crate::tt::{Rng, TranspositionTable};
 use crate::types::*;
 
 pub const ENGINE_NAME: &str = "rust_chess_engine";
@@ -22,6 +23,9 @@ pub struct Uci {
     pub searcher: Option<Searcher>,
     pub thread: Option<JoinHandle<Searcher>>,
     pub hash_mb: usize,
+    pub book: Book,
+    pub own_book: bool,
+    rng: Rng,
     hash_changed: bool,
     clear_pending: bool,
 }
@@ -57,6 +61,9 @@ impl Uci {
             searcher: None,
             thread: None,
             hash_mb: DEFAULT_HASH_MB,
+            book: Book::new(),
+            own_book: true,
+            rng: Rng::new(time_seed()),
             hash_changed: false,
             clear_pending: false,
         }
@@ -92,6 +99,7 @@ impl Uci {
         println!("id name {}", ENGINE_NAME);
         println!("id author {}", ENGINE_AUTHOR);
         println!("option name Hash type spin default {} min 1 max {}", DEFAULT_HASH_MB, MAX_HASH_MB);
+        println!("option name OwnBook type check default true");
         println!("uciok");
     }
 
@@ -154,6 +162,14 @@ impl Uci {
         if legal_moves(&self.board).len == 0 {
             println!("bestmove 0000");
             return;
+        }
+
+        if self.own_book && !limits.infinite {
+            if let Some(mv) = self.book.pick(&self.board, &mut self.rng) {
+                println!("info string book move");
+                println!("bestmove {}", move_to_uci(mv));
+                return;
+            }
         }
 
         let board = self.board;
@@ -222,6 +238,11 @@ impl Uci {
                     self.hash_changed = true;
                 }
                 _ => println!("info string Hash must be a number from 1 to {}", MAX_HASH_MB),
+            },
+            "ownbook" => match value.to_lowercase().as_str() {
+                "true" => self.own_book = true,
+                "false" => self.own_book = false,
+                _ => println!("info string OwnBook must be true or false"),
             },
             _ => println!("info string unknown option: {}", name),
         }
@@ -423,6 +444,24 @@ mod tests {
         uci.handle("position startpos moves e2e4 e2e4 d7d5");
         assert_eq!(uci.board.to_fen(), "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1");
         assert_eq!(uci.game_keys.len(), 2);
+    }
+
+    #[test]
+    fn setoption_ownbook() {
+        let mut uci = Uci::new();
+        assert!(uci.own_book);
+        uci.handle("setoption name OwnBook value false");
+        assert!(!uci.own_book);
+        uci.handle("setoption name OwnBook value true");
+        assert!(uci.own_book);
+        uci.handle("setoption name OwnBook value maybe");
+        assert!(uci.own_book);
+    }
+
+    #[test]
+    fn book_knows_the_start_position() {
+        let uci = Uci::new();
+        assert!(uci.book.moves.contains_key(&uci.board.hash));
     }
 
     #[test]
