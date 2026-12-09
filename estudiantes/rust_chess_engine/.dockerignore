@@ -1,5 +1,7 @@
+.git
 .env
 datos/
 modelos/
-.git
-__pycache__/
+node_modules/
+dist/
+**/target/

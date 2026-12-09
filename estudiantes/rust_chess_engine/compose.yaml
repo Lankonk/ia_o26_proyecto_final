@@ -1,12 +1,5 @@
-# `docker compose up --build` levanta tu proyecto. Agrega servicios si hacen falta.
+# `docker compose build` builds the engine; `docker compose run --rm engine` starts it for UCI commands.
 services:
-  app:
+  engine:
     build: .
-    ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
-    volumes:
-      - ./datos:/app/datos
-      - ./modelos:/app/modelos
+    stdin_open: true
