@@ -1,10 +1,40 @@
-# Chess Frontend
+# Rust UCI Chess Engine
 
-A desktop chess board for testing UCI chess engines. It plays human vs human, human vs engine and engine vs engine,
-checks every move an engine makes against its own rules, and shows what the engine says while it thinks.
+A chess engine written from scratch in Rust, and a desktop board to play against it and watch it think.
 
-The frontend is Tauri v2 (Rust shell) + React + TypeScript + Vite. The board, the pieces and the rules (move generation,
-check, mate, draws, FEN, perft) are written from scratch. **No chess engine is bundled**: you choose an executable.
+- **The engine** (`engine/`) is a UCI program with no dependencies: adversarial search (negamax with alpha-beta pruning,
+  quiescence search and iterative deepening) over a hand-written move generator and a heuristic evaluation.
+- **The frontend** (the rest of the repo) is a desktop chess board for testing UCI engines. It plays human vs human,
+  human vs engine and engine vs engine, checks every move an engine makes against its own rules, and shows what the
+  engine says while it thinks. It is Tauri v2 (Rust shell) + React + TypeScript + Vite; the board, the pieces and the
+  rules (move generation, check, mate, draws, FEN, perft) are written from scratch. **No engine is bundled in the app**:
+  you choose an executable, such as ours.
+
+Team: [Lankonk](https://github.com/Lankonk) and [JuliaRojasPe](https://github.com/JuliaRojasPe).
+
+## The engine
+
+- **Board and moves:** an 8×8 mailbox board, copy-make, moves packed into 32 bits. Pseudo-legal move generation (castling,
+  en passant, promotions) followed by a legality filter, verified with perft against known node counts.
+- **Search:** negamax with fail-hard alpha-beta and iterative deepening. A quiescence search follows captures and
+  promotions past the horizon (with stand pat; all legal moves when in check). Checks are extended by one ply.
+- **Move ordering:** the previous iteration's best move first at the root, then captures and promotions by MVV-LVA, then
+  two killer moves per ply, then the history heuristic.
+- **Evaluation:** material plus piece-square tables, with a separate king table for the endgame (switched by the
+  material left on the board). Scores are relative to the side to move.
+- **Results:** checkmate and stalemate, mate scores reported as `score mate N` (shortest mate preferred), the 50-move
+  rule and repetition (a position that already occurred in the game or the search counts as a draw).
+- **Time:** `go movetime`, `go wtime/btime/winc/binc/movestogo`, `go depth`, `go infinite` and `stop`. The search runs in
+  its own thread; a soft limit decides whether to start another depth and a hard limit aborts the current one.
+- **Opening book:** 67 short lines, looked up by a Zobrist hash of the position, with a weighted random choice. It is
+  skipped during `go infinite`.
+- **UCI options:** `OwnBook` (on by default) turns the book on or off. `Hash` is accepted but has no effect yet: the
+  transposition table is not implemented.
+- **Also:** `go perft N` (move-by-move counts, used by the frontend's *Debug → Perft*).
+
+At about 2 million nodes per second it reaches depth 7–8 in a few seconds in the middlegame and deeper in the endgame.
+Each extra ply costs about 5–7 times more time, so in the GUI a time limit (*Time per move* or a clock) gives more
+predictable waits than *Fixed depth*.
 
 ## On the board
 
@@ -63,9 +93,10 @@ frontend and the engine talk.
 ## Tests
 
 ```bash
+cd engine && cargo test       # the engine: board and FEN, move generation and perft, evaluation, book, time, UCI
 npm test                      # rules (including perft against known counts), UCI client, clocks, license data
 cd src-tauri && cargo test    # the Rust process manager
-npm run licenses:check        # THIRD_PARTY.md and the Credits screen are up to date
+npm run licenses:check        # THIRD_PARTY.md and the About screen are up to date
 ```
 
 ## License
