@@ -3,5 +3,5 @@
 estado = "propuesta"   # "propuesta" en el primer PR; "entrega" en el segundo
 titulo = "Motor de ajedrez UCI en Rust"
 tema = "Búsqueda adversaria: negamax con poda alfa-beta, quiescencia y evaluación heurística; jugable desde un frontend propio"
-equipo = ["Lankonk"]   # TODO: agregar el login de GitHub del compañero
+equipo = ["Lankonk y JuliaRojasPe"]   # TODO: agregar el login de GitHub del compañero
 demo = ""              # en la entrega: una URL, o "no aplica" si así se acordó con el profesor
